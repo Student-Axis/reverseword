@@ -1,0 +1,68 @@
+// 역단어장 도메인 타입
+
+export interface WordBook {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface WordEntry {
+  id: string;
+  bookId: string;
+  headword: string;
+  /** 선택된 사전 정의(뜻풀이) 목록 */
+  definitions: string[];
+  /** 선택된 유의어 목록 (단어/구) */
+  synonyms: string[];
+  createdAt: number;
+}
+
+export type MatchType = "definition" | "synonym";
+
+export interface QuizAttempt {
+  id: string;
+  bookId: string;
+  wordEntryId: string;
+  headword: string;
+  userAnswer: string;
+  /** 0~1 사이의 최고 코사인 유사도 */
+  score: number;
+  passed: boolean;
+  /** 가장 유사했던 참조 텍스트 */
+  bestMatchText: string;
+  bestMatchType: MatchType;
+  createdAt: number;
+}
+
+// --- 우리말샘 오픈API 응답을 정규화한 타입 ---
+
+export interface DictionarySense {
+  senseNo: string;
+  definition: string;
+  pos?: string;
+  type: string;
+  targetCode: string;
+}
+
+export interface DictionarySearchResult {
+  word: string;
+  senses: DictionarySense[];
+}
+
+export interface DictionaryRelation {
+  word: string;
+  type: string;
+  linkTargetCode: string;
+}
+
+export interface DictionaryViewSense {
+  senseNo: string;
+  definition: string;
+  relations: DictionaryRelation[];
+}
+
+export interface DictionaryViewResult {
+  targetCode: string;
+  word: string;
+  senses: DictionaryViewSense[];
+}
