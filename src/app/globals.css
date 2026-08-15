@@ -1,33 +1,18 @@
 @import "tailwindcss";
 
 /*
- * 팔레트 (사용자 지정 스와치 기준)
- * Peach(배경 크림톤) / Princeton orange(메인 액센트) / Orange(web)(호버) / Orange(Crayola)(보조 액센트)
+ * 배경 흰색 / 글자 검은색 고정 (다크 모드 없음), 골드 계열 두 가지 색은 버튼·강조 요소에만 사용
  */
 :root {
-  --background: #fdf0dc;
-  --foreground: #4a2e12;
+  --background: #ffffff;
+  --foreground: #000000;
   --card-bg: #ffffff;
-  --card-border: #ffe5b4;
-  --accent: #f58025;
-  --accent-hover: #ffa500;
-  --accent-soft: #ff7538;
-  --accent-foreground: #ffffff;
-  --muted: #9c6b3e;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #211405;
-    --foreground: #fbe3bf;
-    --card-bg: #2b1b0b;
-    --card-border: #4a3018;
-    --accent: #ffa500;
-    --accent-hover: #ffb733;
-    --accent-soft: #ff7538;
-    --accent-foreground: #241407;
-    --muted: #d9a66c;
-  }
+  --card-border: #e5e5e5;
+  --accent: #fbd98a;
+  --accent-hover: #f5cb6e;
+  --accent-soft: #fdecc8;
+  --accent-foreground: #000000;
+  --muted: #737373;
 }
 
 @theme inline {
@@ -37,8 +22,31 @@
 }
 
 body {
+  position: relative;
   background-color: var(--background);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--card-border) 55%, transparent) 0,
+    color-mix(in srgb, var(--card-border) 55%, transparent) 1px,
+    transparent 1px,
+    transparent 2rem
+  );
   color: var(--foreground);
+}
+
+/* 공책 왼쪽 여백선 (휴대폰 화면에서는 좁아서 답답해 보이므로 숨김) */
+@media (min-width: 640px) {
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 3.5rem;
+    width: 2px;
+    background: #f3a8a8;
+    opacity: 0.6;
+    pointer-events: none;
+  }
 }
 
 @layer components {
@@ -57,12 +65,12 @@ body {
   }
   .field::placeholder {
     color: var(--muted);
-    opacity: 0.7;
+    opacity: 0.8;
   }
   .field:focus {
     outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+    border-color: var(--accent-hover);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
   }
 
   .btn-primary {
@@ -86,11 +94,11 @@ body {
     transition: all 0.15s ease;
     border: 1px solid var(--card-border);
     background-color: var(--card-bg);
-    color: var(--accent);
+    color: var(--foreground);
   }
   .btn-outline:hover:not(:disabled) {
-    border-color: var(--accent);
-    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+    border-color: var(--accent-hover);
+    background-color: var(--accent-soft);
   }
   .btn-outline:disabled {
     opacity: 0.4;
@@ -103,7 +111,7 @@ body {
     transition: color 0.15s ease;
   }
   .btn-ghost:hover:not(:disabled) {
-    color: var(--accent);
+    color: var(--foreground);
   }
   .btn-ghost:disabled {
     opacity: 0.4;
@@ -124,8 +132,8 @@ body {
     color: var(--muted);
   }
   .chip-off:hover {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--accent-hover);
+    color: var(--foreground);
   }
   .chip-on {
     border-color: var(--accent);
@@ -137,7 +145,53 @@ body {
     border-radius: 0.75rem;
     padding: 0.5rem 0.75rem;
     font-size: 0.75rem;
-    background-color: color-mix(in srgb, var(--accent) 12%, var(--card-bg));
-    color: var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--foreground);
+  }
+
+  .result-pass {
+    border-radius: 0.75rem;
+    border: 1px solid #86efac;
+    background-color: #f0fdf4;
+    color: #14532d;
+  }
+
+  .result-fail {
+    border-radius: 0.75rem;
+    border: 1px solid #fca5a5;
+    background-color: #fef2f2;
+    color: #7f1d1d;
+  }
+
+  .flip-card {
+    display: block;
+    width: 100%;
+    min-height: 65vh;
+    perspective: 1200px;
+  }
+  @media (min-width: 640px) {
+    .flip-card {
+      min-height: 70vh;
+    }
+  }
+  .flip-card-inner {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: inherit;
+    transition: transform 0.5s;
+    transform-style: preserve-3d;
+  }
+  .flip-card.is-flipped .flip-card-inner {
+    transform: rotateY(180deg);
+  }
+  .flip-card-face {
+    position: absolute;
+    inset: 0;
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+  }
+  .flip-card-back {
+    transform: rotateY(180deg);
   }
 }

@@ -1,19 +1,25 @@
 // 역단어장 도메인 타입
 
+export type BookKind = "english" | "classic";
+
 export interface WordBook {
   id: string;
   name: string;
+  kind: BookKind;
+  /** 드래그로 정렬한 순서 (낮을수록 위). 아직 한 번도 정렬한 적 없으면 없음 */
+  order?: number;
   createdAt: number;
 }
 
 export interface WordEntry {
   id: string;
-  bookId: string;
   headword: string;
   /** 선택된 사전 정의(뜻풀이) 목록 */
   definitions: string[];
   /** 선택된 유의어 목록 (단어/구) */
   synonyms: string[];
+  /** 드래그로 정렬한 순서 (낮을수록 위). 아직 한 번도 정렬한 적 없으면 없음 */
+  order?: number;
   createdAt: number;
 }
 
@@ -21,7 +27,6 @@ export type MatchType = "definition" | "synonym";
 
 export interface QuizAttempt {
   id: string;
-  bookId: string;
   wordEntryId: string;
   headword: string;
   userAnswer: string;

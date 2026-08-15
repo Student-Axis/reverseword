@@ -1,0 +1,105 @@
+"use client";
+
+import { useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { deleteBook, getBook, updateBook } from "@/lib/storage";
+import { subscribe } from "@/lib/store-events";
+import type { BookKind } from "@/lib/types";
+
+const KIND_OPTIONS: { kind: BookKind; label: string }[] = [
+  { kind: "english", label: "영단어장" },
+  { kind: "classic", label: "고전단어장" },
+];
+
+export default function BookSettingsPage() {
+  const { bookId } = useParams<{ bookId: string }>();
+  const router = useRouter();
+  const book = useSyncExternalStore(
+    subscribe,
+    () => getBook(bookId),
+    () => undefined,
+  );
+
+  const [priorBook, setPriorBook] = useState(book);
+  const [name, setName] = useState(book?.name ?? "");
+  const [kind, setKind] = useState<BookKind>(book?.kind ?? "classic");
+  const [saved, setSaved] = useState(false);
+
+  if (book !== priorBook) {
+    setPriorBook(book);
+    if (book) {
+      setName(book.name);
+      setKind(book.kind);
+    }
+  }
+
+  async function handleSave() {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    await updateBook(bookId, { name: trimmed, kind });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1500);
+  }
+
+  function handleDelete() {
+    if (!book) return;
+    if (!window.confirm(`"${book.name}" 단어장을 삭제하겠습니까? 안에 있는 단어도 모두 사라집니다.`))
+      return;
+    deleteBook(bookId)
+      .then(() => router.push("/"))
+      .catch((e) => console.error(e));
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6 sm:py-16">
+      <Link href={`/books/${bookId}`} className="btn-ghost self-start text-sm">
+        ← 단어장으로
+      </Link>
+      <h1 className="text-2xl font-bold text-[color:var(--foreground)]">단어장 설정</h1>
+
+      <section className="card flex flex-col gap-4 p-5">
+        <div className="flex flex-col gap-1">
+          <label className="text-sm font-medium">이름</label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="field px-4 py-2"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="text-sm font-medium">종류</label>
+          <select
+            value={kind}
+            onChange={(e) => setKind(e.target.value as BookKind)}
+            className="field px-4 py-2"
+          >
+            {KIND_OPTIONS.map((option) => (
+              <option key={option.kind} value={option.kind}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button onClick={handleSave} disabled={!name.trim()} className="btn-primary px-4 py-3">
+          {saved ? "저장됨" : "저장"}
+        </button>
+      </section>
+
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="font-semibold">위험 구역</h2>
+        <p className="text-sm text-[color:var(--muted)]">
+          단어장을 삭제하면 안에 있는 단어와 시험 기록이 모두 함께 사라지고 되돌릴 수 없습니다.
+        </p>
+        <button
+          onClick={handleDelete}
+          className="btn-outline border-red-300 px-4 py-3 text-red-600 hover:bg-red-50"
+        >
+          단어장 삭제
+        </button>
+      </section>
+    </main>
+  );
+}

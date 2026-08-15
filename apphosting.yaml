@@ -3,7 +3,10 @@
 #
 # 우리말샘 오픈API 인증키는 시크릿으로 등록 후 연결하세요:
 #   firebase apphosting:secrets:set opendict-api-key
-# 그 다음 아래 주석을 해제하고 secret 이름을 맞춰주세요.
+# 그 다음 아래 env 목록에 추가하세요:
+#   - variable: OPENDICT_API_KEY
+#     secret: opendict-api-key
+#     availability: [RUNTIME]
 
 runConfig:
   minInstances: 0
@@ -11,8 +14,23 @@ runConfig:
   cpu: 1
   memoryMiB: 512
 
-# env:
-#   - variable: OPENDICT_API_KEY
-#     secret: opendict-api-key
-#     availability:
-#       - RUNTIME
+env:
+  # Firebase 웹 SDK 설정값 (공개 값 - 비밀 아님, 접근 제어는 Firestore 보안 규칙이 담당)
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    value: AIzaSyBm8awwdM96djzPmulTFHtzydk5wN9KVU8
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: reverse--word.firebaseapp.com
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: reverse--word
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+    value: reverse--word.firebasestorage.app
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
+    value: "604380583270"
+    availability: [BUILD, RUNTIME]
+  - variable: NEXT_PUBLIC_FIREBASE_APP_ID
+    value: "1:604380583270:web:2f4effd98555de3e0864a7"
+    availability: [BUILD, RUNTIME]

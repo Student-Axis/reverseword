@@ -9,7 +9,7 @@ import {
   preloadEmbeddingModel,
   type LoadStatus,
 } from "@/lib/embedding";
-import { gradeAnswer, PASS_THRESHOLD, type GradeResult } from "@/lib/grading";
+import { gradeAnswer, type GradeResult } from "@/lib/grading";
 import { addAttempt, listWords } from "@/lib/storage";
 import { subscribe } from "@/lib/store-events";
 
@@ -28,12 +28,19 @@ export default function QuizPage() {
   const { bookId } = useParams<{ bookId: string }>();
   const router = useRouter();
 
+  // Firestore에서 단어 목록이 처음 도착하는 순간 한 번만 섞어서 고정한다.
+  // (진행 중에 단어장이 바뀌어도 문제 순서·인덱스가 흔들리지 않도록)
   const bookWords = useSyncExternalStore(
     subscribe,
     () => listWords(bookId),
     () => EMPTY_WORDS,
   );
-  const words = useMemo(() => shuffle(bookWords), [bookWords]);
+  const [priorBookWords, setPriorBookWords] = useState(bookWords);
+  const [words, setWords] = useState(bookWords);
+  if (bookWords !== priorBookWords && words.length === 0 && bookWords.length > 0) {
+    setPriorBookWords(bookWords);
+    setWords(shuffle(bookWords));
+  }
 
   const [index, setIndex] = useState(0);
   const [answer, setAnswer] = useState("");
@@ -55,8 +62,7 @@ export default function QuizPage() {
     try {
       const graded = await gradeAnswer(answer.trim(), current);
       setResult(graded);
-      addAttempt({
-        bookId,
+      await addAttempt(bookId, {
         wordEntryId: current.id,
         headword: current.headword,
         userAnswer: answer.trim(),
@@ -87,7 +93,7 @@ export default function QuizPage() {
 
   if (words.length === 0) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-6 py-16">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10 sm:px-6 sm:py-16">
         <Link href={`/books/${bookId}`} className="btn-ghost self-start text-sm">
           ← 단어장으로
         </Link>
@@ -99,7 +105,7 @@ export default function QuizPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-6 py-16">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6 sm:py-16">
       <header className="flex items-center justify-between">
         <Link href={`/books/${bookId}`} className="btn-ghost text-sm">
           ← 그만보기
@@ -113,9 +119,18 @@ export default function QuizPage() {
         </p>
       )}
 
-      <section className="card p-10 text-center">
+      <section className="card relative p-10 text-center">
+        {result && (
+          <span
+            className={`absolute right-4 top-4 text-4xl font-bold ${
+              result.passed ? "text-green-600" : "text-red-500"
+            }`}
+          >
+            {result.passed ? "○" : "✕"}
+          </span>
+        )}
         <p className="text-sm text-[color:var(--muted)]">이 단어의 뜻은?</p>
-        <p className="mt-2 text-3xl font-bold text-[color:var(--accent)]">
+        <p className="mt-2 text-3xl font-bold text-[color:var(--foreground)]">
           {current?.headword}
         </p>
       </section>
@@ -139,18 +154,9 @@ export default function QuizPage() {
         </button>
       ) : (
         <div className="flex flex-col gap-3">
-          <div
-            className={`rounded-xl border px-4 py-3 ${
-              result.passed
-                ? "border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950"
-                : "border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950"
-            }`}
-          >
-            <p className="font-semibold">
-              {result.passed ? "정답이에요" : "아쉬워요"} · 유사도{" "}
-              {Math.round(result.score * 100)}% (기준 {Math.round(PASS_THRESHOLD * 100)}%)
-            </p>
-            <p className="mt-1 text-sm text-[color:var(--muted)]">
+          <div className={`px-4 py-3 ${result.passed ? "result-pass" : "result-fail"}`}>
+            <p className="font-semibold">{result.passed ? "정답이에요" : "아쉬워요"}</p>
+            <p className="mt-1 text-sm opacity-80">
               가장 비슷한 {result.bestMatchType === "definition" ? "사전 뜻풀이" : "유의어"}:{" "}
               {result.bestMatchText}
             </p>

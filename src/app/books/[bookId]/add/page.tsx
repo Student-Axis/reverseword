@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { searchWord, viewByTargetCode } from "@/lib/dictionary";
-import { addWord } from "@/lib/storage";
+import { addWord, getBook } from "@/lib/storage";
+import { subscribe } from "@/lib/store-events";
 import type { DictionaryRelation, DictionarySearchResult } from "@/lib/types";
 
-export default function AddWordPage() {
-  const { bookId } = useParams<{ bookId: string }>();
+function ClassicAddForm({ bookId }: { bookId: string }) {
   const router = useRouter();
 
   const [query, setQuery] = useState("");
@@ -17,9 +17,9 @@ export default function AddWordPage() {
   const [results, setResults] = useState<DictionarySearchResult[]>([]);
 
   const [selectedWord, setSelectedWord] = useState<string | null>(null);
-  const [selectedSenses, setSelectedSenses] = useState<
-    Map<string, { definition: string }>
-  >(new Map());
+  const [selectedSenses, setSelectedSenses] = useState<Map<string, { definition: string }>>(
+    new Map(),
+  );
 
   const [loadingSynonyms, setLoadingSynonyms] = useState(false);
   const [synonymCandidates, setSynonymCandidates] = useState<DictionaryRelation[]>([]);
@@ -86,10 +86,9 @@ export default function AddWordPage() {
     });
   }
 
-  function handleSave() {
+  async function handleSave() {
     if (!selectedWord || selectedSenses.size === 0) return;
-    addWord({
-      bookId,
+    await addWord(bookId, {
       headword: selectedWord,
       definitions: [...selectedSenses.values()].map((s) => s.definition),
       synonyms: [...selectedSynonyms],
@@ -98,12 +97,7 @@ export default function AddWordPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-6 py-16">
-      <Link href={`/books/${bookId}`} className="btn-ghost self-start text-sm">
-        ← 단어장으로
-      </Link>
-      <h1 className="text-2xl font-bold text-[color:var(--accent)]">단어 추가하기</h1>
-
+    <>
       <section className="flex gap-2">
         <input
           value={query}
@@ -192,6 +186,94 @@ export default function AddWordPage() {
       >
         단어장에 저장
       </button>
+    </>
+  );
+}
+
+function EnglishAddForm({ bookId }: { bookId: string }) {
+  const router = useRouter();
+  const [headword, setHeadword] = useState("");
+  const [definitions, setDefinitions] = useState("");
+  const [synonyms, setSynonyms] = useState("");
+
+  const definitionList = definitions
+    .split("\n")
+    .map((d) => d.trim())
+    .filter(Boolean);
+  const synonymList = synonyms
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const canSave = headword.trim().length > 0 && definitionList.length > 0;
+
+  async function handleSave() {
+    if (!canSave) return;
+    await addWord(bookId, {
+      headword: headword.trim(),
+      definitions: definitionList,
+      synonyms: synonymList,
+    });
+    router.push(`/books/${bookId}`);
+  }
+
+  return (
+    <section className="card flex flex-col gap-4 p-5">
+      <div className="flex flex-col gap-1">
+        <label className="text-sm font-medium">단어</label>
+        <input
+          value={headword}
+          onChange={(e) => setHeadword(e.target.value)}
+          placeholder="예: ubiquitous"
+          className="field px-4 py-2"
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="text-sm font-medium">뜻 (한 줄에 하나씩)</label>
+        <textarea
+          value={definitions}
+          onChange={(e) => setDefinitions(e.target.value)}
+          rows={3}
+          placeholder={"어디에나 있는\n아주 흔한"}
+          className="field px-4 py-2"
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label className="text-sm font-medium">유의어 (쉼표로 구분, 선택)</label>
+        <input
+          value={synonyms}
+          onChange={(e) => setSynonyms(e.target.value)}
+          placeholder="예: common, universal"
+          className="field px-4 py-2"
+        />
+      </div>
+      <button onClick={handleSave} disabled={!canSave} className="btn-primary px-4 py-3">
+        단어장에 저장
+      </button>
+    </section>
+  );
+}
+
+export default function AddWordPage() {
+  const { bookId } = useParams<{ bookId: string }>();
+  const book = useSyncExternalStore(
+    subscribe,
+    () => getBook(bookId),
+    () => undefined,
+  );
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6 sm:py-16">
+      <Link href={`/books/${bookId}`} className="btn-ghost self-start text-sm">
+        ← 단어장으로
+      </Link>
+      <h1 className="text-2xl font-bold text-[color:var(--foreground)]">단어 추가하기</h1>
+
+      {book?.kind === "english" ? (
+        <EnglishAddForm bookId={bookId} />
+      ) : (
+        <ClassicAddForm bookId={bookId} />
+      )}
     </main>
   );
 }
