@@ -20,6 +20,8 @@ export interface WordEntry {
   synonyms: string[];
   /** 드래그로 정렬한 순서 (낮을수록 위). 아직 한 번도 정렬한 적 없으면 없음 */
   order?: number;
+  /** 완벽히 암기해서 시험/외우기에서 더 이상 보고 싶지 않은 단어 */
+  mastered?: boolean;
   createdAt: number;
 }
 

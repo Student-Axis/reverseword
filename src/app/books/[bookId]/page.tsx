@@ -95,9 +95,14 @@ function WordCard({
   }
 
   return (
-    <div className="card px-5 py-4">
+    <div className={`card px-5 py-4 ${word.mastered ? "opacity-50" : ""}`}>
       <div className="flex items-start justify-between gap-4">
-        <span className="font-semibold">{word.headword}</span>
+        <span className="font-semibold">
+          {word.headword}
+          {word.mastered && (
+            <span className="ml-2 text-xs font-normal text-[color:var(--muted)]">✓ 암기완료</span>
+          )}
+        </span>
         <div className="flex shrink-0 gap-3">
           <button
             onClick={startEdit}

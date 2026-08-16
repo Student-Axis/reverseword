@@ -20,8 +20,8 @@ import type { BookKind } from "@/lib/types";
 const EMPTY_BOOKS: ReturnType<typeof listBooks> = [];
 
 const TABS: { kind: BookKind; label: string; placeholder: string }[] = [
-  { kind: "english", label: "영단어장", placeholder: "새 영단어장 이름 (예: 토익 필수어휘)" },
-  { kind: "classic", label: "고전단어장", placeholder: "새 고전단어장 이름 (예: 고전 시가)" },
+  { kind: "english", label: "영어", placeholder: "새 영단어장 이름 (예: 토익 필수어휘)" },
+  { kind: "classic", label: "국어", placeholder: "새 고전단어장 이름 (예: 고전 시가)" },
 ];
 
 function BookSection({

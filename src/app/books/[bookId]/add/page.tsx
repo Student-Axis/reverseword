@@ -1,16 +1,26 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { searchWord, viewByTargetCode } from "@/lib/dictionary";
-import { addWord, getBook } from "@/lib/storage";
+import { addWord, getBook, listWords } from "@/lib/storage";
 import { subscribe } from "@/lib/store-events";
 import type { DictionaryRelation, DictionarySearchResult } from "@/lib/types";
 
-function ClassicAddForm({ bookId }: { bookId: string }) {
-  const router = useRouter();
+const EMPTY_WORDS: ReturnType<typeof listWords> = [];
 
+function normalizeHeadword(s: string): string {
+  return s.trim().toLowerCase();
+}
+
+function ClassicAddForm({
+  bookId,
+  existingHeadwords,
+}: {
+  bookId: string;
+  existingHeadwords: Set<string>;
+}) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -21,18 +31,28 @@ function ClassicAddForm({ bookId }: { bookId: string }) {
     new Map(),
   );
 
-  const [loadingSynonyms, setLoadingSynonyms] = useState(false);
-  const [synonymCandidates, setSynonymCandidates] = useState<DictionaryRelation[]>([]);
+  const [synonymFetch, setSynonymFetch] = useState<{
+    key: string;
+    candidates: DictionaryRelation[];
+  } | null>(null);
   const [selectedSynonyms, setSelectedSynonyms] = useState<Set<string>>(new Set());
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  useEffect(() => {
+    if (!savedFlash) return;
+    const timer = setTimeout(() => setSavedFlash(false), 2000);
+    return () => clearTimeout(timer);
+  }, [savedFlash]);
 
   async function handleSearch() {
     const q = query.trim();
     if (!q) return;
     setSearching(true);
     setSearchError(null);
+    setResults([]);
     setSelectedWord(null);
     setSelectedSenses(new Map());
-    setSynonymCandidates([]);
+    setSynonymFetch(null);
     setSelectedSynonyms(new Set());
     try {
       setResults(await searchWord(q));
@@ -45,34 +65,45 @@ function ClassicAddForm({ bookId }: { bookId: string }) {
 
   function toggleSense(word: string, targetCode: string, definition: string) {
     setSelectedWord(word);
-    setSelectedSenses((prev) => {
-      const next = new Map(prev);
-      if (next.has(targetCode)) {
-        next.delete(targetCode);
-      } else {
-        next.set(targetCode, { definition });
-      }
-      return next;
-    });
-  }
-
-  async function handleLoadSynonyms() {
-    if (selectedSenses.size === 0) return;
-    setLoadingSynonyms(true);
-    try {
-      const views = await Promise.all(
-        [...selectedSenses.keys()].map((code) => viewByTargetCode(code)),
-      );
-      const relations = views.flatMap((v) => v.senses.flatMap((s) => s.relations));
-      const dedup = new Map<string, DictionaryRelation>();
-      relations.forEach((r) => dedup.set(r.word, r));
-      setSynonymCandidates([...dedup.values()]);
-    } catch (e) {
-      setSearchError((e as Error).message);
-    } finally {
-      setLoadingSynonyms(false);
+    const next = new Map(selectedSenses);
+    if (next.has(targetCode)) {
+      next.delete(targetCode);
+    } else {
+      next.set(targetCode, { definition });
+    }
+    setSelectedSenses(next);
+    if (next.size === 0) {
+      setSynonymFetch(null);
+      setSelectedSynonyms(new Set());
     }
   }
+
+  const senseCodesKey = [...selectedSenses.keys()].sort().join(",");
+  const loadingSynonyms = selectedSenses.size > 0 && synonymFetch?.key !== senseCodesKey;
+  const synonymCandidates = synonymFetch?.key === senseCodesKey ? synonymFetch.candidates : [];
+
+  // 뜻을 선택하면 유의어를 자동으로 불러와 채점 비교 대상에 기본 포함시킨다.
+  useEffect(() => {
+    if (selectedSenses.size === 0) return;
+    let cancelled = false;
+    Promise.all([...selectedSenses.keys()].map((code) => viewByTargetCode(code)))
+      .then((views) => {
+        if (cancelled) return;
+        const relations = views.flatMap((v) => v.senses.flatMap((s) => s.relations));
+        const dedup = new Map<string, DictionaryRelation>();
+        relations.forEach((r) => dedup.set(r.word, r));
+        const candidates = [...dedup.values()];
+        setSynonymFetch({ key: senseCodesKey, candidates });
+        setSelectedSynonyms(new Set(candidates.map((r) => r.word)));
+      })
+      .catch((e) => {
+        if (!cancelled) setSearchError((e as Error).message);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [senseCodesKey]);
 
   function toggleSynonym(word: string) {
     setSelectedSynonyms((prev) => {
@@ -86,14 +117,23 @@ function ClassicAddForm({ bookId }: { bookId: string }) {
     });
   }
 
+  const isDuplicate =
+    !!selectedWord && existingHeadwords.has(normalizeHeadword(selectedWord));
+
   async function handleSave() {
-    if (!selectedWord || selectedSenses.size === 0) return;
+    if (!selectedWord || selectedSenses.size === 0 || isDuplicate) return;
     await addWord(bookId, {
       headword: selectedWord,
       definitions: [...selectedSenses.values()].map((s) => s.definition),
       synonyms: [...selectedSynonyms],
     });
-    router.push(`/books/${bookId}`);
+    setQuery("");
+    setResults([]);
+    setSelectedWord(null);
+    setSelectedSenses(new Map());
+    setSynonymFetch(null);
+    setSelectedSynonyms(new Set());
+    setSavedFlash(true);
   }
 
   return (
@@ -116,9 +156,17 @@ function ClassicAddForm({ bookId }: { bookId: string }) {
       <section className="flex flex-col gap-3">
         {results.map((result) => {
           const disabled = selectedWord !== null && selectedWord !== result.word;
+          const alreadyAdded = existingHeadwords.has(normalizeHeadword(result.word));
           return (
             <div key={result.word} className={`card px-5 py-4 ${disabled ? "opacity-40" : ""}`}>
-              <p className="font-semibold">{result.word}</p>
+              <p className="font-semibold">
+                {result.word}
+                {alreadyAdded && (
+                  <span className="ml-2 text-xs font-normal text-[color:var(--muted)]">
+                    (이미 추가됨)
+                  </span>
+                )}
+              </p>
               <ul className="mt-1 flex flex-col gap-1">
                 {result.senses.map((sense) => (
                   <li key={sense.targetCode} className="flex items-start gap-2 text-sm">
@@ -148,18 +196,19 @@ function ClassicAddForm({ bookId }: { bookId: string }) {
       {selectedSenses.size > 0 && (
         <section className="card flex flex-col gap-3 p-5">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">유의어 선택 (선택)</h2>
-            <button
-              onClick={handleLoadSynonyms}
-              disabled={loadingSynonyms}
-              className="btn-ghost text-sm disabled:opacity-50"
-            >
-              {loadingSynonyms ? "불러오는 중…" : "유의어 불러오기"}
-            </button>
+            <h2 className="font-semibold">유의어 (자동으로 불러옴)</h2>
+            {loadingSynonyms && (
+              <span className="flex items-center gap-2 text-sm text-[color:var(--muted)]">
+                <span className="spinner" aria-hidden="true" />
+                불러오는 중…
+              </span>
+            )}
           </div>
           {synonymCandidates.length === 0 ? (
             <p className="text-sm text-[color:var(--muted)]">
-              유의어를 불러오면 채점 시 함께 비교 기준으로 사용됩니다.
+              {loadingSynonyms
+                ? ""
+                : "이 뜻에 대한 유의어가 없습니다. 채점 시 사전 뜻풀이만 비교 기준으로 사용됩니다."}
             </p>
           ) : (
             <ul className="flex flex-wrap gap-2">
@@ -179,22 +228,46 @@ function ClassicAddForm({ bookId }: { bookId: string }) {
         </section>
       )}
 
-      <button
-        onClick={handleSave}
-        disabled={!selectedWord || selectedSenses.size === 0}
-        className="btn-primary px-4 py-3"
-      >
-        단어장에 저장
-      </button>
+      <div className="fixed inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 border-t border-[color:var(--card-border)] bg-[color:var(--background)] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div className="w-full max-w-2xl px-1">
+          {isDuplicate && (
+            <p className="mb-2 text-center text-sm text-red-500">이미 추가된 단어예요.</p>
+          )}
+          <button
+            onClick={handleSave}
+            disabled={!selectedWord || selectedSenses.size === 0 || isDuplicate}
+            className="btn-primary w-full px-4 py-3"
+          >
+            단어장에 저장
+          </button>
+          {savedFlash && (
+            <p className="mt-2 text-center text-sm text-[color:var(--muted)]">
+              저장했어요. 이어서 다음 단어를 검색하세요.
+            </p>
+          )}
+        </div>
+      </div>
     </>
   );
 }
 
-function EnglishAddForm({ bookId }: { bookId: string }) {
-  const router = useRouter();
+function EnglishAddForm({
+  bookId,
+  existingHeadwords,
+}: {
+  bookId: string;
+  existingHeadwords: Set<string>;
+}) {
   const [headword, setHeadword] = useState("");
   const [definitions, setDefinitions] = useState("");
   const [synonyms, setSynonyms] = useState("");
+  const [savedFlash, setSavedFlash] = useState(false);
+
+  useEffect(() => {
+    if (!savedFlash) return;
+    const timer = setTimeout(() => setSavedFlash(false), 2000);
+    return () => clearTimeout(timer);
+  }, [savedFlash]);
 
   const definitionList = definitions
     .split("\n")
@@ -205,7 +278,9 @@ function EnglishAddForm({ bookId }: { bookId: string }) {
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const canSave = headword.trim().length > 0 && definitionList.length > 0;
+  const isDuplicate =
+    headword.trim().length > 0 && existingHeadwords.has(normalizeHeadword(headword));
+  const canSave = headword.trim().length > 0 && definitionList.length > 0 && !isDuplicate;
 
   async function handleSave() {
     if (!canSave) return;
@@ -214,43 +289,61 @@ function EnglishAddForm({ bookId }: { bookId: string }) {
       definitions: definitionList,
       synonyms: synonymList,
     });
-    router.push(`/books/${bookId}`);
+    setHeadword("");
+    setDefinitions("");
+    setSynonyms("");
+    setSavedFlash(true);
   }
 
   return (
-    <section className="card flex flex-col gap-4 p-5">
-      <div className="flex flex-col gap-1">
-        <label className="text-sm font-medium">단어</label>
-        <input
-          value={headword}
-          onChange={(e) => setHeadword(e.target.value)}
-          placeholder="예: ubiquitous"
-          className="field px-4 py-2"
-        />
+    <>
+      <section className="card flex flex-col gap-4 p-5">
+        <div className="flex flex-col gap-1">
+          <label className="text-sm font-medium">단어</label>
+          <input
+            value={headword}
+            onChange={(e) => setHeadword(e.target.value)}
+            placeholder="예: ubiquitous"
+            className="field px-4 py-2"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-sm font-medium">뜻 (한 줄에 하나씩)</label>
+          <textarea
+            value={definitions}
+            onChange={(e) => setDefinitions(e.target.value)}
+            rows={3}
+            placeholder={"어디에나 있는\n아주 흔한"}
+            className="field px-4 py-2"
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-sm font-medium">유의어 (쉼표로 구분, 선택)</label>
+          <input
+            value={synonyms}
+            onChange={(e) => setSynonyms(e.target.value)}
+            placeholder="예: common, universal"
+            className="field px-4 py-2"
+          />
+        </div>
+      </section>
+
+      <div className="fixed inset-x-0 bottom-0 z-40 flex flex-col items-center gap-2 border-t border-[color:var(--card-border)] bg-[color:var(--background)] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <div className="w-full max-w-2xl px-1">
+          {isDuplicate && (
+            <p className="mb-2 text-center text-sm text-red-500">이미 추가된 단어예요.</p>
+          )}
+          <button onClick={handleSave} disabled={!canSave} className="btn-primary w-full px-4 py-3">
+            단어장에 저장
+          </button>
+          {savedFlash && (
+            <p className="mt-2 text-center text-sm text-[color:var(--muted)]">
+              저장했어요. 이어서 다음 단어를 입력하세요.
+            </p>
+          )}
+        </div>
       </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-sm font-medium">뜻 (한 줄에 하나씩)</label>
-        <textarea
-          value={definitions}
-          onChange={(e) => setDefinitions(e.target.value)}
-          rows={3}
-          placeholder={"어디에나 있는\n아주 흔한"}
-          className="field px-4 py-2"
-        />
-      </div>
-      <div className="flex flex-col gap-1">
-        <label className="text-sm font-medium">유의어 (쉼표로 구분, 선택)</label>
-        <input
-          value={synonyms}
-          onChange={(e) => setSynonyms(e.target.value)}
-          placeholder="예: common, universal"
-          className="field px-4 py-2"
-        />
-      </div>
-      <button onClick={handleSave} disabled={!canSave} className="btn-primary px-4 py-3">
-        단어장에 저장
-      </button>
-    </section>
+    </>
   );
 }
 
@@ -261,18 +354,24 @@ export default function AddWordPage() {
     () => getBook(bookId),
     () => undefined,
   );
+  const words = useSyncExternalStore(
+    subscribe,
+    () => listWords(bookId),
+    () => EMPTY_WORDS,
+  );
+  const existingHeadwords = new Set(words.map((w) => normalizeHeadword(w.headword)));
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 sm:px-6 sm:py-16">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 pb-28 sm:px-6 sm:py-16">
       <Link href={`/books/${bookId}`} className="btn-ghost self-start text-sm">
         ← 단어장으로
       </Link>
       <h1 className="text-2xl font-bold text-[color:var(--foreground)]">단어 추가하기</h1>
 
       {book?.kind === "english" ? (
-        <EnglishAddForm bookId={bookId} />
+        <EnglishAddForm bookId={bookId} existingHeadwords={existingHeadwords} />
       ) : (
-        <ClassicAddForm bookId={bookId} />
+        <ClassicAddForm bookId={bookId} existingHeadwords={existingHeadwords} />
       )}
     </main>
   );

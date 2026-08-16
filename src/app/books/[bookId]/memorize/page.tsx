@@ -10,11 +10,12 @@ const EMPTY_WORDS: ReturnType<typeof listWords> = [];
 
 export default function MemorizePage() {
   const { bookId } = useParams<{ bookId: string }>();
-  const words = useSyncExternalStore(
+  const bookWords = useSyncExternalStore(
     subscribe,
     () => listWords(bookId),
     () => EMPTY_WORDS,
   );
+  const words = useMemo(() => bookWords.filter((w) => !w.mastered), [bookWords]);
 
   const [index, setIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -40,7 +41,9 @@ export default function MemorizePage() {
           ← 단어장으로
         </Link>
         <p className="text-[color:var(--muted)]">
-          외울 단어가 없습니다. 먼저 단어를 추가해 주세요.
+          {bookWords.length === 0
+            ? "외울 단어가 없습니다. 먼저 단어를 추가해 주세요."
+            : "모든 단어를 암기완료로 표시했습니다. 단어장 설정에서 초기화할 수 있어요."}
         </p>
       </main>
     );

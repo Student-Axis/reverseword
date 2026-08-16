@@ -141,6 +141,21 @@ body {
     color: var(--accent-foreground);
   }
 
+  .spinner {
+    display: inline-block;
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor;
+    border-radius: 9999px;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   .notice {
     border-radius: 0.75rem;
     padding: 0.5rem 0.75rem;

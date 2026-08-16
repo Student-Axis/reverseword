@@ -52,23 +52,31 @@ export default function SessionDetailPage() {
 
       <section className="flex flex-col gap-2">
         {session.attempts.map((a) => (
-          <div key={a.id} className="card flex items-center justify-between gap-3 px-5 py-3 text-sm">
-            <div className="min-w-0">
-              <span className="font-medium">{a.headword}</span>
-              <span className="ml-2 text-[color:var(--muted)]">{a.userAnswer}</span>
+          <div key={a.id} className="card flex flex-col gap-2 px-5 py-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="font-medium">{a.headword}</span>
+                <span className="ml-2 text-[color:var(--muted)]">{a.userAnswer}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-3">
+                <span className="text-xs text-[color:var(--muted)]">
+                  {Math.round(a.score * 100)}%
+                </span>
+                <span className={`font-bold ${a.passed ? "text-green-600" : "text-red-500"}`}>
+                  {a.passed ? "○" : "✕"}
+                </span>
+                <button
+                  onClick={() => handleDeleteAttempt(a.id)}
+                  className="text-xs text-[color:var(--muted)] hover:text-red-500"
+                  aria-label="삭제"
+                >
+                  ×
+                </button>
+              </div>
             </div>
-            <div className="flex shrink-0 items-center gap-3">
-              <span className={`font-bold ${a.passed ? "text-green-600" : "text-red-500"}`}>
-                {a.passed ? "○" : "✕"}
-              </span>
-              <button
-                onClick={() => handleDeleteAttempt(a.id)}
-                className="text-xs text-[color:var(--muted)] hover:text-red-500"
-                aria-label="삭제"
-              >
-                ×
-              </button>
-            </div>
+            <p className="text-xs text-[color:var(--muted)]">
+              {a.bestMatchType === "definition" ? "뜻" : "유의어"}: {a.bestMatchText}
+            </p>
           </div>
         ))}
       </section>

@@ -3,14 +3,16 @@
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { deleteBook, getBook, updateBook } from "@/lib/storage";
+import { deleteBook, getBook, listWords, resetMastery, updateBook } from "@/lib/storage";
 import { subscribe } from "@/lib/store-events";
 import type { BookKind } from "@/lib/types";
 
 const KIND_OPTIONS: { kind: BookKind; label: string }[] = [
-  { kind: "english", label: "영단어장" },
-  { kind: "classic", label: "고전단어장" },
+  { kind: "english", label: "영어" },
+  { kind: "classic", label: "국어" },
 ];
+
+const EMPTY_WORDS: ReturnType<typeof listWords> = [];
 
 export default function BookSettingsPage() {
   const { bookId } = useParams<{ bookId: string }>();
@@ -25,6 +27,14 @@ export default function BookSettingsPage() {
   const [name, setName] = useState(book?.name ?? "");
   const [kind, setKind] = useState<BookKind>(book?.kind ?? "classic");
   const [saved, setSaved] = useState(false);
+  const [resetting, setResetting] = useState(false);
+
+  const words = useSyncExternalStore(
+    subscribe,
+    () => listWords(bookId),
+    () => EMPTY_WORDS,
+  );
+  const masteredCount = words.filter((w) => w.mastered).length;
 
   if (book !== priorBook) {
     setPriorBook(book);
@@ -40,6 +50,16 @@ export default function BookSettingsPage() {
     await updateBook(bookId, { name: trimmed, kind });
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
+  }
+
+  function handleResetMastery() {
+    if (masteredCount === 0) return;
+    if (!window.confirm(`암기완료 처리한 단어 ${masteredCount}개를 다시 시험/외우기 대상으로 되돌리겠습니까?`))
+      return;
+    setResetting(true);
+    resetMastery(bookId)
+      .catch((e) => console.error(e))
+      .finally(() => setResetting(false));
   }
 
   function handleDelete() {
@@ -85,6 +105,21 @@ export default function BookSettingsPage() {
 
         <button onClick={handleSave} disabled={!name.trim()} className="btn-primary px-4 py-3">
           {saved ? "저장됨" : "저장"}
+        </button>
+      </section>
+
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="font-semibold">암기완료 초기화</h2>
+        <p className="text-sm text-[color:var(--muted)]">
+          시험 중 &quot;다시 보지 않기&quot;로 표시한 단어가 {masteredCount}개 있습니다. 초기화하면
+          다시 시험/외우기 대상에 포함됩니다.
+        </p>
+        <button
+          onClick={handleResetMastery}
+          disabled={masteredCount === 0 || resetting}
+          className="btn-outline px-4 py-3"
+        >
+          {resetting ? "초기화 중…" : "암기완료 초기화"}
         </button>
       </section>
 

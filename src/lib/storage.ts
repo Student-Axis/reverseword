@@ -227,6 +227,44 @@ export async function reorderWords(bookId: string, orderedWordIds: string[]): Pr
   await batch.commit();
 }
 
+/** 암기완료("다시 보지 않기") 상태를 낙관적으로 갱신하고 저장한다 */
+export async function setWordMastered(
+  bookId: string,
+  wordId: string,
+  mastered: boolean,
+): Promise<void> {
+  const uid = requireUid();
+
+  const current = wordsCache.get(bookId) ?? EMPTY_WORDS;
+  wordsCache.set(
+    bookId,
+    current.map((w) => (w.id === wordId ? { ...w, mastered } : w)),
+  );
+  bumpVersion();
+
+  await updateDoc(doc(db, "users", uid, "books", bookId, "words", wordId), { mastered });
+}
+
+/** 이 단어장에서 암기완료 처리된 단어를 전부 되돌린다 */
+export async function resetMastery(bookId: string): Promise<void> {
+  const uid = requireUid();
+  const words = wordsCache.get(bookId) ?? EMPTY_WORDS;
+  const masteredIds = words.filter((w) => w.mastered).map((w) => w.id);
+  if (masteredIds.length === 0) return;
+
+  wordsCache.set(
+    bookId,
+    words.map((w) => (w.mastered ? { ...w, mastered: false } : w)),
+  );
+  bumpVersion();
+
+  const batch = writeBatch(db);
+  masteredIds.forEach((wordId) => {
+    batch.update(doc(db, "users", uid, "books", bookId, "words", wordId), { mastered: false });
+  });
+  await batch.commit();
+}
+
 export async function deleteWord(bookId: string, wordId: string): Promise<void> {
   const uid = requireUid();
   await deleteDoc(doc(db, "users", uid, "books", bookId, "words", wordId));

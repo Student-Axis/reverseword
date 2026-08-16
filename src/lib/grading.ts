@@ -3,8 +3,24 @@
 import { cosineSimilarity, embed } from "./embedding";
 import type { MatchType, WordEntry } from "./types";
 
-/** 이 값 이상이면 정답으로 처리 (75%) */
-export const PASS_THRESHOLD = 0.75;
+/** 이 값 이상이면 정답으로 처리 (40%, 보정된 점수 기준) */
+export const PASS_THRESHOLD = 0.4;
+
+/** 원점수(코사인 유사도) 중 이 값까지는 완만하게, 이후로는 빠르게 올려주는 기준점 */
+const CURVE_FLOOR = 0.3;
+
+/**
+ * 다국어 임베딩 모델 특성상 원점수(코사인 유사도)가 대체로 0.2~0.6 사이의 좁은 구간에
+ * 몰려 있어, 실제로 비슷하게 답해도 체감 정확도가 낮아 보인다.
+ * CURVE_FLOOR 이하는 완만하게 눌러주고, 그 이상은 지수적으로(ease-out) 빠르게 끌어올려
+ * 체감 정확도를 보정한다. (단조 증가 함수라 순위는 바뀌지 않는다)
+ */
+function curveScore(raw: number): number {
+  if (raw <= CURVE_FLOOR) return (raw / CURVE_FLOOR) * 0.2;
+  const t = (raw - CURVE_FLOOR) / (1 - CURVE_FLOOR);
+  const eased = 1 - Math.pow(1 - t, 3);
+  return 0.2 + eased * 0.8;
+}
 
 export interface GradeResult {
   score: number;
@@ -32,7 +48,7 @@ export async function gradeAnswer(
     references.map(async (ref) => ({
       text: ref.text,
       type: ref.type,
-      score: cosineSimilarity(answerVec, await embed(ref.text)),
+      score: curveScore(cosineSimilarity(answerVec, await embed(ref.text))),
     })),
   );
 
