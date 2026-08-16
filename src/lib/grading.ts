@@ -3,23 +3,38 @@
 import { cosineSimilarity, embed } from "./embedding";
 import type { MatchType, WordEntry } from "./types";
 
-/** 이 값 이상이면 정답으로 처리 (40%, 보정된 점수 기준) */
-export const PASS_THRESHOLD = 0.4;
+/**
+ * 이 값 이상이면 정답으로 처리 (보정된 점수 기준).
+ * 실측 결과 문장 단위 비교에서 진짜 정답은 원점수(코사인 유사도) 0.90 이상, 무관한 오답은
+ * 대체로 0.8 이하에 분포해서, 그 경계를 기준으로 잡았다.
+ */
+export const PASS_THRESHOLD = 0.6;
 
-/** 원점수(코사인 유사도) 중 이 값까지는 완만하게, 이후로는 빠르게 올려주는 기준점 */
-const CURVE_FLOOR = 0.3;
+/** 원점수 중 이 값까지는 완만하게 눌러주고, 이후로는 선형으로 끌어올리는 기준점 */
+const CURVE_FLOOR = 0.8;
 
 /**
- * 다국어 임베딩 모델 특성상 원점수(코사인 유사도)가 대체로 0.2~0.6 사이의 좁은 구간에
- * 몰려 있어, 실제로 비슷하게 답해도 체감 정확도가 낮아 보인다.
- * CURVE_FLOOR 이하는 완만하게 눌러주고, 그 이상은 지수적으로(ease-out) 빠르게 끌어올려
- * 체감 정확도를 보정한다. (단조 증가 함수라 순위는 바뀌지 않는다)
+ * 다국어 임베딩 모델은 아주 짧은 단어 단위 비교에서는 무관한 텍스트끼리도 원점수가 높게
+ * 나오는 경향(anisotropy)이 있지만, 실제 서비스처럼 문장 단위(뜻풀이 vs 뜻풀이)로 비교하면
+ * 진짜 정답은 0.90~0.99, 무관한 오답은 0.25~0.8 사이에 분포한다(직접 측정 확인).
+ * CURVE_FLOOR 이하는 완만하게 눌러주고, 그 이상은 선형으로 올려 정답 구간에서만 점수가
+ * PASS_THRESHOLD를 넘도록 한다. (단조 증가 함수라 순위는 바뀌지 않는다)
  */
 function curveScore(raw: number): number {
   if (raw <= CURVE_FLOOR) return (raw / CURVE_FLOOR) * 0.2;
   const t = (raw - CURVE_FLOOR) / (1 - CURVE_FLOOR);
-  const eased = 1 - Math.pow(1 - t, 3);
-  return 0.2 + eased * 0.8;
+  return 0.2 + t * 0.8;
+}
+
+/**
+ * 완성되지 않은 한글 자모(초성/모음만 나열, 예: "ㄱㄴㄷ")만으로 이루어진 답.
+ * 임베딩 모델이 이런 입력을 의미 있는 텍스트와 구분하지 못해 높은 유사도를 주는 경우가
+ * 있어(모델 종류와 무관하게 나타나는 한계), 임베딩 계산 전에 별도로 걸러 0점 처리한다.
+ */
+const JAMO_ONLY = /^[ㄱ-ㆎ\s]+$/;
+
+function isGibberish(text: string): boolean {
+  return JAMO_ONLY.test(text);
 }
 
 export interface GradeResult {
@@ -42,6 +57,16 @@ export async function gradeAnswer(
     ...entry.definitions.map((text) => ({ text, type: "definition" as const })),
     ...entry.synonyms.map((text) => ({ text, type: "synonym" as const })),
   ];
+
+  if (isGibberish(userAnswer)) {
+    return {
+      score: 0,
+      passed: false,
+      bestMatchText: references[0]?.text ?? "",
+      bestMatchType: references[0]?.type ?? "definition",
+      breakdown: references.map((ref) => ({ ...ref, score: 0 })),
+    };
+  }
 
   const answerVec = await embed(userAnswer);
   const breakdown = await Promise.all(
