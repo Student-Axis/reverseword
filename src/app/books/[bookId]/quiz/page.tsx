@@ -153,6 +153,8 @@ export default function QuizPage() {
 
   function handleMastered() {
     if (!current) return;
+    if (!window.confirm(`"${current.headword}"을(를) 암기완료로 표시할까요? 앞으로 시험/외우기에서 제외됩니다.`))
+      return;
     setWordMastered(bookId, current.id, true).catch((e) => console.error(e));
     handleNext();
   }
