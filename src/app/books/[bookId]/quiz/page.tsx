@@ -55,27 +55,27 @@ function clearProgress(bookId: string) {
 }
 
 /**
- * 저장된 진행 상태(문제 순서·인덱스)가 있고 그 단어들이 지금도 유효하면(암기완료/삭제되지
- * 않았으면) 그대로 이어서 사용하고, 없거나 어긋나면 새로 섞는다.
+ * 저장된 진행 상태(문제 순서·인덱스)가 있고 그 단어들이 지금도 유효하면(삭제되지 않았으면)
+ * 그대로 이어서 사용하고, 없거나 어긋나면 새로 섞는다.
  */
-function resumeOrShuffle(bookId: string, available: WordEntry[]): { words: WordEntry[]; index: number } {
+function resumeOrShuffle(bookId: string, words: WordEntry[]): { words: WordEntry[]; index: number } {
   const stored = loadProgress(bookId);
   if (stored) {
-    const byId = new Map(available.map((w) => [w.id, w]));
+    const byId = new Map(words.map((w) => [w.id, w]));
     const resumedWords = stored.wordIds.map((id) => byId.get(id)).filter((w): w is WordEntry => !!w);
     if (resumedWords.length > 0) {
       return { words: resumedWords, index: Math.min(stored.index, resumedWords.length - 1) };
     }
   }
-  return { words: shuffle(available), index: 0 };
+  return { words: shuffle(words), index: 0 };
 }
 
 export default function QuizPage() {
   const { bookId } = useParams<{ bookId: string }>();
   const router = useRouter();
 
-  // Firestore에서 단어 목록이 처음 도착하는 순간, 암기완료 단어를 뺀 뒤 저장된 진행 상태가
-  // 있으면 이어서, 없으면 새로 섞어서 고정한다.
+  // Firestore에서 단어 목록이 처음 도착하는 순간, 저장된 진행 상태가 있으면 이어서, 없으면
+  // 새로 섞어서 고정한다. 시험은 암기완료 여부와 무관하게 항상 모든 단어를 대상으로 한다.
   // (진행 중에 단어장이 바뀌어도 문제 순서·인덱스가 흔들리지 않도록)
   const bookWords = useSyncExternalStore(
     subscribe,
@@ -87,8 +87,7 @@ export default function QuizPage() {
   const [index, setIndex] = useState(0);
   if (bookWords !== priorBookWords && words.length === 0 && bookWords.length > 0) {
     setPriorBookWords(bookWords);
-    const available = bookWords.filter((w) => !w.mastered);
-    const resumed = resumeOrShuffle(bookId, available);
+    const resumed = resumeOrShuffle(bookId, bookWords);
     setWords(resumed.words);
     setIndex(resumed.index);
   }
@@ -153,7 +152,7 @@ export default function QuizPage() {
 
   function handleMastered() {
     if (!current) return;
-    if (!window.confirm(`"${current.headword}"을(를) 암기완료로 표시할까요? 앞으로 시험/외우기에서 제외됩니다.`))
+    if (!window.confirm(`"${current.headword}"을(를) 암기완료로 표시할까요? 앞으로 외우기에서 제외됩니다. (시험에는 계속 나와요)`))
       return;
     setWordMastered(bookId, current.id, true).catch((e) => console.error(e));
     handleNext();
@@ -182,9 +181,7 @@ export default function QuizPage() {
           ← 단어장으로
         </Link>
         <p className="text-[color:var(--muted)]">
-          {bookWords.length === 0
-            ? "시험볼 단어가 없습니다. 먼저 단어를 추가해 주세요."
-            : "모든 단어를 암기완료로 표시했습니다. 단어장 설정에서 초기화할 수 있어요."}
+          시험볼 단어가 없습니다. 먼저 단어를 추가해 주세요.
         </p>
       </main>
     );

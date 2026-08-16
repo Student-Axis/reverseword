@@ -111,8 +111,8 @@ export default function BookSettingsPage() {
       <section className="card flex flex-col gap-3 p-5">
         <h2 className="font-semibold">암기완료 초기화</h2>
         <p className="text-sm text-[color:var(--muted)]">
-          시험 중 &quot;다시 보지 않기&quot;로 표시한 단어가 {masteredCount}개 있습니다. 초기화하면
-          다시 시험/외우기 대상에 포함됩니다.
+          &quot;다시 보지 않기&quot;로 표시한 단어가 {masteredCount}개 있습니다. 초기화하면 다시
+          외우기 대상에 포함됩니다. (시험에는 항상 모든 단어가 나와요)
         </p>
         <button
           onClick={handleResetMastery}
