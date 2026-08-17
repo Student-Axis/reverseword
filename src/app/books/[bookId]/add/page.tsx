@@ -181,11 +181,17 @@ function ClassicAddForm({
       {searchError && <p className="text-sm text-red-500">{searchError}</p>}
 
       <section className="flex flex-col gap-3">
-        {results.map((result) => {
+        {results.map((result, resultIndex) => {
           const disabled = selectedWord !== null && selectedWord !== result.word;
           const savedDefinitions = savedDefinitionsFor(existingWords, result.word);
           return (
-            <div key={result.word} className={`card px-5 py-4 ${disabled ? "opacity-40" : ""}`}>
+            // 동음이의어는 result.word가 여러 항목에 걸쳐 똑같은 문자열이라 그것만으로는
+            // key가 겹친다 (예: "경"이 6개 결과에 그대로 반복). 검색 한 번의 결과 안에서는
+            // 순서가 안정적이므로 인덱스를 더해 유일하게 만든다.
+            <div
+              key={`${result.word}-${resultIndex}`}
+              className={`card px-5 py-4 ${disabled ? "opacity-40" : ""}`}
+            >
               <p className="font-semibold">{result.word}</p>
               <ul className="mt-1 flex flex-col gap-1">
                 {result.senses.map((sense) => {
