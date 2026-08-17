@@ -3,7 +3,8 @@
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { deleteBook, getBook, listWords, resetMastery, updateBook } from "@/lib/storage";
+import { searchWord, viewByTargetCode } from "@/lib/dictionary";
+import { deleteBook, getBook, listWords, resetMastery, updateBook, updateWord } from "@/lib/storage";
 import { subscribe } from "@/lib/store-events";
 import type { BookKind } from "@/lib/types";
 
@@ -35,6 +36,14 @@ export default function BookSettingsPage() {
     () => EMPTY_WORDS,
   );
   const masteredCount = words.filter((w) => w.mastered).length;
+  const missingSynonymWords = words.filter((w) => w.synonyms.length === 0);
+
+  const [fillingSynonyms, setFillingSynonyms] = useState(false);
+  const [fillResult, setFillResult] = useState<{
+    done: number;
+    total: number;
+    failed: string[];
+  } | null>(null);
 
   if (book !== priorBook) {
     setPriorBook(book);
@@ -60,6 +69,60 @@ export default function BookSettingsPage() {
     resetMastery(bookId)
       .catch((e) => console.error(e))
       .finally(() => setResetting(false));
+  }
+
+  /**
+   * 유의어가 비어있는 기존 단어들을 대상으로, 저장된 뜻풀이와 정확히 일치하는 사전 뜻을
+   * 다시 찾아 그 유의어를 채워 넣는다. (국어 단어장 전용, 임시 백필 유틸리티)
+   */
+  async function handleFillSynonyms() {
+    if (missingSynonymWords.length === 0) return;
+    if (
+      !window.confirm(
+        `유의어가 비어있는 단어 ${missingSynonymWords.length}개에 대해 사전에서 유의어를 찾아 채우겠습니까?`,
+      )
+    )
+      return;
+
+    setFillingSynonyms(true);
+    setFillResult(null);
+    const failed: string[] = [];
+    let done = 0;
+
+    for (const word of missingSynonymWords) {
+      try {
+        const results = await searchWord(word.headword);
+        const matchingSenses = results
+          .flatMap((r) => r.senses)
+          .filter((s) => word.definitions.includes(s.definition));
+
+        if (matchingSenses.length === 0) {
+          failed.push(word.headword);
+        } else {
+          const views = await Promise.all(
+            matchingSenses.map((s) => viewByTargetCode(s.targetCode)),
+          );
+          const dedup = new Set<string>();
+          views.forEach((v) => v.senses.forEach((s) => s.relations.forEach((r) => dedup.add(r.word))));
+          const synonyms = [...dedup];
+          if (synonyms.length > 0) {
+            await updateWord(bookId, word.id, {
+              headword: word.headword,
+              definitions: word.definitions,
+              synonyms,
+            });
+          } else {
+            failed.push(word.headword);
+          }
+        }
+      } catch (e) {
+        console.error(e);
+        failed.push(word.headword);
+      }
+      done++;
+      setFillResult({ done, total: missingSynonymWords.length, failed: [...failed] });
+    }
+    setFillingSynonyms(false);
   }
 
   function handleDelete() {
@@ -122,6 +185,32 @@ export default function BookSettingsPage() {
           {resetting ? "초기화 중…" : "암기완료 초기화"}
         </button>
       </section>
+
+      {book?.kind === "classic" && (
+        <section className="card flex flex-col gap-3 p-5">
+          <h2 className="font-semibold">유의어 채우기 (임시)</h2>
+          <p className="text-sm text-[color:var(--muted)]">
+            유의어가 비어있는 단어 {missingSynonymWords.length}개를 대상으로, 저장된 뜻풀이와
+            정확히 일치하는 사전 뜻을 찾아 유의어를 채웁니다. 일치하는 뜻을 찾지 못하면 건너뜁니다.
+          </p>
+          <button
+            onClick={handleFillSynonyms}
+            disabled={missingSynonymWords.length === 0 || fillingSynonyms}
+            className="btn-outline px-4 py-3"
+          >
+            {fillingSynonyms
+              ? `채우는 중… (${fillResult?.done ?? 0}/${missingSynonymWords.length})`
+              : "유의어 채우기"}
+          </button>
+          {fillResult && !fillingSynonyms && (
+            <p className="text-sm text-[color:var(--muted)]">
+              {fillResult.total - fillResult.failed.length}개 채움, {fillResult.failed.length}개
+              실패
+              {fillResult.failed.length > 0 && `: ${fillResult.failed.join(", ")}`}
+            </p>
+          )}
+        </section>
+      )}
 
       <section className="card flex flex-col gap-3 p-5">
         <h2 className="font-semibold">위험 구역</h2>

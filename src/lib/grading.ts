@@ -27,6 +27,40 @@ function curveScore(raw: number): number {
 }
 
 /**
+ * 임베딩만으로는 짧은 뜻풀이/답변에서 순위 자체가 뒤집히는 경우가 실측으로 확인됐다
+ * (예: "위엄하다"의 정답 원점수 0.72 < 무관한 오답 0.81). 곡선을 아무리 조정해도 단조
+ * 함수라 이런 역전은 못 고치므로, 글자 2-그램 겹침 비율을 별도의 독립 신호로 함께 보고
+ * 최종 점수는 두 신호 중 더 높은 쪽을 쓴다. 형태소 분석 없이도 어미/조사 변화에 어느 정도
+ * 강건하고, 답이 뜻풀이보다 훨씬 짧은 경우(흔한 케이스)에도 짧은 쪽 기준으로 나눠서
+ * 불리하지 않다.
+ */
+function charBigrams(text: string): Set<string> {
+  const clean = text.replace(/[^가-힣a-zA-Z0-9]/g, "");
+  const grams = new Set<string>();
+  for (let i = 0; i < clean.length - 1; i++) grams.add(clean.slice(i, i + 2));
+  if (grams.size === 0 && clean.length > 0) grams.add(clean);
+  return grams;
+}
+
+/** 두 글자-2그램 집합이 얼마나 겹치는지, 더 짧은 쪽을 기준으로 (포함 계수) */
+function overlapCoefficient(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
+  let intersection = 0;
+  for (const gram of a) if (b.has(gram)) intersection++;
+  return intersection / Math.min(a.size, b.size);
+}
+
+/**
+ * 겹침 비율(0~1)을 점수(0~1)로 보정한다. 실측 스팟체크 기준: 무관한 답은 0, 짧지만 정확한
+ * 답변은 0.6대, 유의어를 그대로 답하면 1.0 근처로 나와서 그 분포에 맞춰 구간을 나눴다.
+ */
+function lexicalCurve(overlap: number): number {
+  if (overlap <= 0.25) return overlap * 0.8;
+  if (overlap <= 0.6) return 0.2 + ((overlap - 0.25) / 0.35) * 0.4;
+  return 0.6 + ((overlap - 0.6) / 0.4) * 0.4;
+}
+
+/**
  * 완성되지 않은 한글 자모(초성/모음만 나열, 예: "ㄱㄴㄷ")만으로 이루어진 답.
  * 임베딩 모델이 이런 입력을 의미 있는 텍스트와 구분하지 못해 높은 유사도를 주는 경우가
  * 있어(모델 종류와 무관하게 나타나는 한계), 임베딩 계산 전에 별도로 걸러 0점 처리한다.
@@ -69,12 +103,13 @@ export async function gradeAnswer(
   }
 
   const answerVec = await embed(userAnswer);
+  const answerGrams = charBigrams(userAnswer);
   const breakdown = await Promise.all(
-    references.map(async (ref) => ({
-      text: ref.text,
-      type: ref.type,
-      score: curveScore(cosineSimilarity(answerVec, await embed(ref.text))),
-    })),
+    references.map(async (ref) => {
+      const semanticScore = curveScore(cosineSimilarity(answerVec, await embed(ref.text)));
+      const lexicalScore = lexicalCurve(overlapCoefficient(answerGrams, charBigrams(ref.text)));
+      return { text: ref.text, type: ref.type, score: Math.max(semanticScore, lexicalScore) };
+    }),
   );
 
   const best = breakdown.reduce(

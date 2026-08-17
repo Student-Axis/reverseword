@@ -82,11 +82,11 @@ export default function QuizPage() {
     () => listWords(bookId),
     () => EMPTY_WORDS,
   );
-  const [priorBookWords, setPriorBookWords] = useState(bookWords);
+  const [initialized, setInitialized] = useState(false);
   const [words, setWords] = useState<WordEntry[]>([]);
   const [index, setIndex] = useState(0);
-  if (bookWords !== priorBookWords && words.length === 0 && bookWords.length > 0) {
-    setPriorBookWords(bookWords);
+  if (!initialized && bookWords.length > 0) {
+    setInitialized(true);
     const resumed = resumeOrShuffle(bookId, bookWords);
     setWords(resumed.words);
     setIndex(resumed.index);

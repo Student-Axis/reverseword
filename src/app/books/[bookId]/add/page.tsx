@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { searchWord, viewByTargetCode } from "@/lib/dictionary";
 import { addWord, getBook, listWords } from "@/lib/storage";
 import { subscribe } from "@/lib/store-events";
-import type { DictionaryRelation, DictionarySearchResult } from "@/lib/types";
+import type { DictionaryRelation, DictionarySearchResult, WordEntry } from "@/lib/types";
 
 const EMPTY_WORDS: ReturnType<typeof listWords> = [];
 
@@ -14,12 +14,30 @@ function normalizeHeadword(s: string): string {
   return s.trim().toLowerCase();
 }
 
+/** 순서와 무관하게 두 뜻풀이 목록이 같은 집합인지 (진짜 중복 재저장인지 판단용) */
+function sameDefinitions(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const sortedA = [...a].sort();
+  const sortedB = [...b].sort();
+  return sortedA.every((d, i) => d === sortedB[i]);
+}
+
+/** 같은 표제어로 이미 저장된 모든 뜻풀이 (동음이의어의 다른 뜻인지 구분하는 용도) */
+function savedDefinitionsFor(existingWords: WordEntry[], headword: string): Set<string> {
+  const key = normalizeHeadword(headword);
+  const defs = new Set<string>();
+  existingWords.forEach((w) => {
+    if (normalizeHeadword(w.headword) === key) w.definitions.forEach((d) => defs.add(d));
+  });
+  return defs;
+}
+
 function ClassicAddForm({
   bookId,
-  existingHeadwords,
+  existingWords,
 }: {
   bookId: string;
-  existingHeadwords: Set<string>;
+  existingWords: WordEntry[];
 }) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -117,8 +135,17 @@ function ClassicAddForm({
     });
   }
 
+  // 정확히 같은 표제어 + 같은 뜻풀이 조합을 가진 항목이 이미 있을 때만 진짜 중복으로 본다.
+  // 동음이의어의 다른 뜻(표제어는 같지만 뜻이 다름)은 별개 항목으로 추가할 수 있어야 한다.
+  const selectedDefinitionTexts = [...selectedSenses.values()].map((s) => s.definition);
   const isDuplicate =
-    !!selectedWord && existingHeadwords.has(normalizeHeadword(selectedWord));
+    !!selectedWord &&
+    selectedDefinitionTexts.length > 0 &&
+    existingWords.some(
+      (w) =>
+        normalizeHeadword(w.headword) === normalizeHeadword(selectedWord) &&
+        sameDefinitions(w.definitions, selectedDefinitionTexts),
+    );
 
   async function handleSave() {
     if (!selectedWord || selectedSenses.size === 0 || isDuplicate) return;
@@ -156,37 +183,38 @@ function ClassicAddForm({
       <section className="flex flex-col gap-3">
         {results.map((result) => {
           const disabled = selectedWord !== null && selectedWord !== result.word;
-          const alreadyAdded = existingHeadwords.has(normalizeHeadword(result.word));
+          const savedDefinitions = savedDefinitionsFor(existingWords, result.word);
           return (
             <div key={result.word} className={`card px-5 py-4 ${disabled ? "opacity-40" : ""}`}>
-              <p className="font-semibold">
-                {result.word}
-                {alreadyAdded && (
-                  <span className="ml-2 text-xs font-normal text-[color:var(--muted)]">
-                    (이미 추가됨)
-                  </span>
-                )}
-              </p>
+              <p className="font-semibold">{result.word}</p>
               <ul className="mt-1 flex flex-col gap-1">
-                {result.senses.map((sense) => (
-                  <li key={sense.targetCode} className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={selectedSenses.has(sense.targetCode)}
-                      onChange={() =>
-                        toggleSense(result.word, sense.targetCode, sense.definition)
-                      }
-                      className="mt-1 accent-[var(--accent)]"
-                    />
-                    <span>
-                      {sense.pos && (
-                        <span className="text-[color:var(--muted)]">[{sense.pos}] </span>
-                      )}
-                      {sense.definition}
-                    </span>
-                  </li>
-                ))}
+                {result.senses.map((sense) => {
+                  const alreadySaved = savedDefinitions.has(sense.definition);
+                  return (
+                    <li key={sense.targetCode} className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={selectedSenses.has(sense.targetCode)}
+                        onChange={() =>
+                          toggleSense(result.word, sense.targetCode, sense.definition)
+                        }
+                        className="mt-1 accent-[var(--accent)]"
+                      />
+                      <span>
+                        {sense.pos && (
+                          <span className="text-[color:var(--muted)]">[{sense.pos}] </span>
+                        )}
+                        {sense.definition}
+                        {alreadySaved && (
+                          <span className="ml-1 text-xs text-[color:var(--muted)]">
+                            (이 뜻은 이미 추가됨)
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           );
@@ -253,10 +281,10 @@ function ClassicAddForm({
 
 function EnglishAddForm({
   bookId,
-  existingHeadwords,
+  existingWords,
 }: {
   bookId: string;
-  existingHeadwords: Set<string>;
+  existingWords: WordEntry[];
 }) {
   const [headword, setHeadword] = useState("");
   const [definitions, setDefinitions] = useState("");
@@ -278,8 +306,15 @@ function EnglishAddForm({
     .map((s) => s.trim())
     .filter(Boolean);
 
+  // 정확히 같은 단어 + 같은 뜻풀이 조합을 가진 항목이 이미 있을 때만 진짜 중복으로 본다.
   const isDuplicate =
-    headword.trim().length > 0 && existingHeadwords.has(normalizeHeadword(headword));
+    headword.trim().length > 0 &&
+    definitionList.length > 0 &&
+    existingWords.some(
+      (w) =>
+        normalizeHeadword(w.headword) === normalizeHeadword(headword) &&
+        sameDefinitions(w.definitions, definitionList),
+    );
   const canSave = headword.trim().length > 0 && definitionList.length > 0 && !isDuplicate;
 
   async function handleSave() {
@@ -359,7 +394,6 @@ export default function AddWordPage() {
     () => listWords(bookId),
     () => EMPTY_WORDS,
   );
-  const existingHeadwords = new Set(words.map((w) => normalizeHeadword(w.headword)));
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10 pb-28 sm:px-6 sm:py-16">
@@ -369,9 +403,9 @@ export default function AddWordPage() {
       <h1 className="text-2xl font-bold text-[color:var(--foreground)]">단어 추가하기</h1>
 
       {book?.kind === "english" ? (
-        <EnglishAddForm bookId={bookId} existingHeadwords={existingHeadwords} />
+        <EnglishAddForm bookId={bookId} existingWords={words} />
       ) : (
-        <ClassicAddForm bookId={bookId} existingHeadwords={existingHeadwords} />
+        <ClassicAddForm bookId={bookId} existingWords={words} />
       )}
     </main>
   );
