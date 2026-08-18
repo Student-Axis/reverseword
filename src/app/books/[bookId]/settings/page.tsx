@@ -6,7 +6,32 @@ import { useParams, useRouter } from "next/navigation";
 import { searchWord, viewByTargetCode } from "@/lib/dictionary";
 import { deleteBook, getBook, listWords, resetMastery, updateBook, updateWord } from "@/lib/storage";
 import { subscribe } from "@/lib/store-events";
-import type { BookKind } from "@/lib/types";
+import type { BookKind, WordEntry } from "@/lib/types";
+
+/** 국어 단어장: 저장된 뜻풀이와 정확히 일치하는 사전 뜻을 찾아 그 유의어 관계를 가져온다 */
+async function fetchClassicSynonyms(word: WordEntry): Promise<string[]> {
+  const results = await searchWord(word.headword);
+  const matchingSenses = results
+    .flatMap((r) => r.senses)
+    .filter((s) => word.definitions.includes(s.definition));
+  if (matchingSenses.length === 0) return [];
+
+  const views = await Promise.all(matchingSenses.map((s) => viewByTargetCode(s.targetCode)));
+  const dedup = new Set<string>();
+  views.forEach((v) => v.senses.forEach((s) => s.relations.forEach((r) => dedup.add(r.word))));
+  return [...dedup];
+}
+
+/** 영어 단어장: Datamuse(무료, 키 불필요)의 유의어 관계(rel_syn)를 가져온다 */
+async function fetchEnglishSynonyms(word: WordEntry): Promise<string[]> {
+  const url = `https://api.datamuse.com/words?rel_syn=${encodeURIComponent(word.headword)}&max=8`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Datamuse 요청 실패 (${res.status})`);
+  const data: { word: string }[] = await res.json();
+  return data
+    .map((d) => d.word)
+    .filter((w) => w.toLowerCase() !== word.headword.trim().toLowerCase());
+}
 
 const KIND_OPTIONS: { kind: BookKind; label: string }[] = [
   { kind: "english", label: "영어" },
@@ -72,14 +97,15 @@ export default function BookSettingsPage() {
   }
 
   /**
-   * 유의어가 비어있는 기존 단어들을 대상으로, 저장된 뜻풀이와 정확히 일치하는 사전 뜻을
-   * 다시 찾아 그 유의어를 채워 넣는다. (국어 단어장 전용, 임시 백필 유틸리티)
+   * 유의어가 비어있는 기존 단어들을 대상으로, 단어장 종류에 맞는 외부 사전에서 유의어를
+   * 찾아 채워 넣는다. (임시 백필 유틸리티: 국어=우리말샘, 영어=Datamuse)
    */
   async function handleFillSynonyms() {
-    if (missingSynonymWords.length === 0) return;
+    if (!book || missingSynonymWords.length === 0) return;
+    const source = book.kind === "classic" ? "사전" : "Datamuse";
     if (
       !window.confirm(
-        `유의어가 비어있는 단어 ${missingSynonymWords.length}개에 대해 사전에서 유의어를 찾아 채우겠습니까?`,
+        `유의어가 비어있는 단어 ${missingSynonymWords.length}개에 대해 ${source}에서 유의어를 찾아 채우겠습니까?`,
       )
     )
       return;
@@ -91,29 +117,18 @@ export default function BookSettingsPage() {
 
     for (const word of missingSynonymWords) {
       try {
-        const results = await searchWord(word.headword);
-        const matchingSenses = results
-          .flatMap((r) => r.senses)
-          .filter((s) => word.definitions.includes(s.definition));
-
-        if (matchingSenses.length === 0) {
-          failed.push(word.headword);
+        const synonyms =
+          book.kind === "classic"
+            ? await fetchClassicSynonyms(word)
+            : await fetchEnglishSynonyms(word);
+        if (synonyms.length > 0) {
+          await updateWord(bookId, word.id, {
+            headword: word.headword,
+            definitions: word.definitions,
+            synonyms,
+          });
         } else {
-          const views = await Promise.all(
-            matchingSenses.map((s) => viewByTargetCode(s.targetCode)),
-          );
-          const dedup = new Set<string>();
-          views.forEach((v) => v.senses.forEach((s) => s.relations.forEach((r) => dedup.add(r.word))));
-          const synonyms = [...dedup];
-          if (synonyms.length > 0) {
-            await updateWord(bookId, word.id, {
-              headword: word.headword,
-              definitions: word.definitions,
-              synonyms,
-            });
-          } else {
-            failed.push(word.headword);
-          }
+          failed.push(word.headword);
         }
       } catch (e) {
         console.error(e);
@@ -186,12 +201,13 @@ export default function BookSettingsPage() {
         </button>
       </section>
 
-      {book?.kind === "classic" && (
+      {book && (
         <section className="card flex flex-col gap-3 p-5">
           <h2 className="font-semibold">유의어 채우기 (임시)</h2>
           <p className="text-sm text-[color:var(--muted)]">
-            유의어가 비어있는 단어 {missingSynonymWords.length}개를 대상으로, 저장된 뜻풀이와
-            정확히 일치하는 사전 뜻을 찾아 유의어를 채웁니다. 일치하는 뜻을 찾지 못하면 건너뜁니다.
+            {book.kind === "classic"
+              ? `유의어가 비어있는 단어 ${missingSynonymWords.length}개를 대상으로, 저장된 뜻풀이와 정확히 일치하는 사전 뜻을 찾아 유의어를 채웁니다. 일치하는 뜻을 찾지 못하면 건너뜁니다.`
+              : `유의어가 비어있는 단어 ${missingSynonymWords.length}개를 대상으로, Datamuse에서 유의어를 찾아 채웁니다. 결과가 없으면 건너뜁니다.`}
           </p>
           <button
             onClick={handleFillSynonyms}
